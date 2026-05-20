@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <base target="_top">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AbsensiPro — Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        /* ... style CSS sama seperti sebelumnya ... */
+    </style>
+</head>
+<body>
+    <!-- ... struktur HTML sama seperti sebelumnya ... -->
+    <!-- Pastikan semua id dan kelas tetap sama -->
+
+    <script>
+        // ⚡ Ganti dengan URL Web App GAS Anda
+        const API_URL = 'https://script.google.com/macros/s/AKfycbyWln9s-vKjxVT_SWK56GLq5nCOJYucgTCjg7mrmZ5C-aWnxpzAcbZDkbvPhmVLPGM7/exec';
+
+        // ========== HELPER FETCH ==========
+        async function callGAS(action, payload) {
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action, ...payload })
+                });
+                const data = await response.json();
+                return data;
+            } catch (err) {
+                console.error(err);
+                return { success: false, message: 'Gagal menghubungi server: ' + err.message };
+            }
+        }
+
+        // ========== MIGRASI google.script.run → callGAS ==========
+        function submitDaftar() {
+            const nama = document.getElementById('reg-nama').value.trim();
+            const nis = document.getElementById('reg-nis').value.trim();
+            const kelas = document.getElementById('reg-kelas').value.trim();
+            const fotoBase64 = document.getElementById('foto-base64').value;
+
+            if (!nama || !nis || !kelas) return alert("Lengkapi Form!");
+
+            const btn = document.getElementById('btn-submit');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menyimpan...';
+
+            callGAS('simpanSiswa', { payload: { nama, nis, kelas, fotoBase64 } })
+                .then(res => {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="fas fa-save"></i> Simpan Data & Generate QR';
+                    if (res.success) {
+                        showQR(nis);
+                    } else {
+                        alert(res.message);
+                    }
+                });
+        }
+
+        // Scanner success handler
+        async function onScanSuccess(decodedText, decodedResult) {
+            if (window.lastScanned === decodedText) return;
+            window.lastScanned = decodedText;
+            setTimeout(() => { window.lastScanned = null; }, 3000);
+
+            setScanStatus('<i class="fas fa-spinner fa-spin"></i> Memproses Data: ' + decodedText, 'warning');
+            try { new Audio('https://www.soundjay.com/buttons/beep-07.mp3').play(); } catch (e) {}
+
+            const res = await callGAS('simpanAbsen', { nis: decodedText });
+            setScanStatus(res.message, res.success ? 'success' : 'error');
+        }
+
+        // Load dashboard
+        async function loadDashboard() {
+            const res = await callGAS('getDashboardData', {});
+            if (res.totalSiswa !== undefined) {
+                document.getElementById('dash-total').innerText = res.totalSiswa;
+                document.getElementById('dash-hadir').innerText = res.hadirHariIni;
+                const rate = res.totalSiswa > 0 ? Math.round((res.hadirHariIni / res.totalSiswa) * 100) + '%' : '0%';
+                document.getElementById('attendance-rate').innerText = rate;
+            }
+        }
+
+        // Load data table
+        async function loadDataSiswa() {
+            const tbody = document.getElementById('table-body');
+            tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;"><i class="fas fa-spinner fa-spin"></i> Memuat...</td></tr>';
+            const res = await callGAS('getDataSiswa', {});
+            const data = res; // langsung array
+
+            if (!data || data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">Belum ada siswa.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = data.map(r => `
+                <tr>
+                    <td>
+                        <div style="font-weight:700;">${r[2]}</div>
+                        <div style="font-size:10px;color:var(--text-muted)">${r[0]}</div>
+                    </td>
+                    <td><span style="font-family:monospace; color:var(--accent);">${r[1]}</span></td>
+                    <td><span class="badge">${r[3]}</span></td>
+                    <td style="text-align:center;">
+                        ${r[4] && r[4].startsWith('http') ? `<a href="${r[4]}" target="_blank" style="color:var(--primary); font-size:12px;"><i class="fas fa-image"></i> Lihat</a>` : '<span style="font-size:10px;color:var(--danger)">-</span>'}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // Fungsi navigasi showView tetap sama, namun panggil loadDashboard / loadDataSiswa yang sudah diperbarui
+        // ... (copy fungsi lain yang tidak berubah, seperti startRegCamera, stopRegCamera, dll.)
+
+        // Inisialisasi
+        window.onload = loadDashboard;
+    </script>
+</body>
+</html>
